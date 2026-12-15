@@ -3,30 +3,43 @@ package com.atharok.btremote.ui.screens
 import android.bluetooth.BluetoothHidDevice
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,19 +47,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.math.roundToInt
 import com.atharok.btremote.R
+import com.atharok.btremote.common.extensions.setFullScreen
 import com.atharok.btremote.common.utils.AppIcons
 import com.atharok.btremote.common.utils.TOUCHPAD_WEIGHT_MAX
 import com.atharok.btremote.common.utils.TOUCHPAD_WEIGHT_MIN
@@ -54,23 +69,24 @@ import com.atharok.btremote.common.utils.getKeyboardLayout
 import com.atharok.btremote.domain.entities.DeviceHidConnectionState
 import com.atharok.btremote.domain.entities.remoteInput.MouseAction
 import com.atharok.btremote.domain.entities.remoteInput.keyboard.virtualKeyboard.VirtualKeyboardLayout
+import com.atharok.btremote.domain.entities.settings.AppearanceSettings
 import com.atharok.btremote.domain.entities.settings.RemoteSettings
 import com.atharok.btremote.presentation.services.BluetoothHidService
 import com.atharok.btremote.presentation.viewmodel.RemoteViewModel
-import com.atharok.btremote.ui.components.AppScaffold
-import com.atharok.btremote.ui.components.BasicDropdownMenuItem
+import com.atharok.btremote.presentation.viewmodel.SettingsViewModel
 import com.atharok.btremote.ui.components.BasicIconButton
-import com.atharok.btremote.ui.components.FadeAnimatedContent
 import com.atharok.btremote.ui.components.LoadingDialog
-import com.atharok.btremote.ui.components.MoreOverflowMenu
+import com.atharok.btremote.ui.theme.surfaceElevationHigh
 import com.atharok.btremote.ui.theme.surfaceElevationMedium
 import com.atharok.btremote.ui.views.RemoteScreenHelpModalBottomSheet
 import com.atharok.btremote.ui.views.keyboard.AdvancedKeyboard
 import com.atharok.btremote.ui.views.keyboard.VirtualKeyboardModalBottomSheet
 import com.atharok.btremote.ui.views.mouse.MousePadLayout
+import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
+import kotlin.math.roundToInt
 
-private const val DIVIDER_WIDTH = 40
+private const val CONTROL_BAR_AUTO_HIDE_MILLIS = 6000L
 
 @Composable
 fun RemoteScreen(
@@ -79,10 +95,14 @@ fun RemoteScreen(
     navigateToSettings: () -> Unit,
     modifier: Modifier = Modifier,
     remoteViewModel: RemoteViewModel = koinViewModel(),
+    settingsViewModel: SettingsViewModel = koinViewModel(),
     context: Context = LocalContext.current
 ) {
     val remoteSettings by remoteViewModel
         .remoteSettingsFlow.collectAsStateWithLifecycle(RemoteSettings())
+
+    val appearanceSettings by settingsViewModel
+        .appearanceSettingsFlow.collectAsStateWithLifecycle(AppearanceSettings())
 
     // Keyboard
     var isKeyboardVisible: Boolean by rememberSaveable { mutableStateOf(true) }
@@ -99,128 +119,305 @@ fun RemoteScreen(
     // Help
     var isHelpBottomSheetVisible: Boolean by remember { mutableStateOf(false) }
 
+    // Full-screen remote mode: hide the status and navigation bars while this
+    // screen is visible, and restore the app's own full-screen preference on exit.
+    val restoreFullScreen by rememberUpdatedState(appearanceSettings.useFullScreen)
+    DisposableEffect(Unit) {
+        context.setFullScreen(true)
+        onDispose {
+            context.setFullScreen(restoreFullScreen)
+        }
+    }
+
     BackHandler(enabled = true, onBack = closeApp)
 
-    StatelessRemoteScreen(
-        deviceName = bluetoothDeviceHidConnectionState.deviceName,
-        topBarActions = {
-            TopBarActions(
-                navigateToSettings = navigateToSettings,
-                disconnectDevice = {
+    // Hidden control bar: revealed from the top edge (tap/drag the small handle
+    // or swipe down along the top edge), then auto-hides after a few seconds.
+    var isControlBarVisible by remember { mutableStateOf(false) }
+    var controlBarInteraction by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(isControlBarVisible, controlBarInteraction) {
+        if (isControlBarVisible) {
+            delay(CONTROL_BAR_AUTO_HIDE_MILLIS)
+            isControlBarVisible = false
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        KeyMouseLayout(
+            touchpadWeight = remoteSettings.touchpadWeight,
+            onTouchpadWeightChangeFinished = {
+                remoteViewModel.saveTouchpadWeight(it)
+            },
+            isKeyboardVisible = isKeyboardVisible,
+            isTouchpadVisible = isTouchpadVisible,
+            remoteSettings = remoteSettings,
+            sendKeyboardKeyReport = remoteViewModel.sendKeyboardReport,
+            sendMouseKeyReport = remoteViewModel.sendMouseReport,
+            sendGestureReport = remoteViewModel.sendGestureReport,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Invisible strip along the top edge: swipe down to reveal the control bar.
+        TopEdgeDragRevealArea(
+            onReveal = {
+                isControlBarVisible = true
+                controlBarInteraction++
+            },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+
+        // Small drag handle at the top center: tap or drag down to reveal controls.
+        ControlBarHandle(
+            onReveal = {
+                isControlBarVisible = true
+                controlBarInteraction++
+            },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 2.dp)
+        )
+
+        AnimatedVisibility(
+            visible = isControlBarVisible,
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            RemoteControlBar(
+                deviceName = bluetoothDeviceHidConnectionState.deviceName,
+                isKeyboardVisible = isKeyboardVisible,
+                isTouchpadVisible = isTouchpadVisible,
+                onToggleKeyboard = {
+                    controlBarInteraction++
+                    if (isKeyboardVisible) {
+                        isKeyboardVisible = false
+                        remoteViewModel.saveTouchpadEnabled(true) // keyboard hidden -> touchpad on
+                    } else {
+                        isKeyboardVisible = true
+                    }
+                },
+                onToggleTouchpad = {
+                    controlBarInteraction++
+                    if (isTouchpadVisible) {
+                        remoteViewModel.saveTouchpadEnabled(false)
+                        isKeyboardVisible = true // touchpad hidden -> keyboard on
+                    } else {
+                        remoteViewModel.saveTouchpadEnabled(true)
+                    }
+                },
+                onTextInput = {
+                    controlBarInteraction++
+                    isTextInputVisible = true
+                },
+                onDisconnect = {
+                    controlBarInteraction++
                     remoteViewModel.disconnectDevice()
                 },
-                isKeyboardVisible = isKeyboardVisible,
-                onKeyboardVisibleChanged = { visible ->
-                    isKeyboardVisible = visible
-                    if(!visible) {
-                        remoteViewModel.saveTouchpadEnabled(true) // keyboard hidden -> touchpad on
-                    }
+                onHelp = {
+                    controlBarInteraction++
+                    isHelpBottomSheetVisible = true
                 },
-                isTouchpadVisible = isTouchpadVisible,
-                onTouchpadVisibleChanged = { visible ->
-                    remoteViewModel.saveTouchpadEnabled(visible)
-                    if(!visible) {
-                        isKeyboardVisible = true // touchpad hidden -> keyboard on
-                    }
-                },
-                onTextInputVisibleChanged = { isTextInputVisible = true },
-                isHelpBottomSheetVisible = isHelpBottomSheetVisible,
-                onHelpBottomSheetVisibleChanged = { isHelpBottomSheetVisible = it }
+                onSettings = {
+                    controlBarInteraction++
+                    navigateToSettings()
+                }
             )
-        },
-        keyMouseLayout = {
-            KeyMouseLayout(
-                touchpadWeight = remoteSettings.touchpadWeight,
-                onTouchpadWeightChangeFinished = {
-                    remoteViewModel.saveTouchpadWeight(it)
-                },
-                isKeyboardVisible = isKeyboardVisible,
-                isTouchpadVisible = isTouchpadVisible,
-                remoteSettings = remoteSettings,
-                sendKeyboardKeyReport = remoteViewModel.sendKeyboardReport,
-                sendMouseKeyReport = remoteViewModel.sendMouseReport,
-                sendGestureReport = remoteViewModel.sendGestureReport
-            )
-        },
-        overlayView = {
-            // Dialog / ModalBottomSheet
-            when {
-                bluetoothDeviceHidConnectionState.state == BluetoothHidDevice.STATE_DISCONNECTING -> {
-                    LoadingDialog(
-                        title = stringResource(id = R.string.connection),
-                        message = stringResource(id = R.string.bluetooth_device_disconnecting_message, bluetoothDeviceHidConnectionState.deviceName),
-                        buttonText = stringResource(id = R.string.disconnect),
-                        onButtonClick = {
-                            remoteViewModel.disconnectDevice()
-                            BluetoothHidService.stop(context) // force disconnection
-                        }
-                    )
-                }
-                isHelpBottomSheetVisible -> {
-                    RemoteScreenHelpModalBottomSheet(
-                        onDismissRequest = { isHelpBottomSheetVisible = false },
-                        modifier = modifier
-                    )
-                }
-                isTextInputVisible -> {
-                    var virtualKeyboardLayout: VirtualKeyboardLayout by remember {
-                        mutableStateOf(getKeyboardLayout(remoteSettings.keyboardLanguage))
-                    }
-
-                    LaunchedEffect(remoteSettings.keyboardLanguage) {
-                        virtualKeyboardLayout = getKeyboardLayout(remoteSettings.keyboardLanguage)
-                    }
-
-                    VirtualKeyboardModalBottomSheet(
-                        mustClearInputField = remoteSettings.mustClearInputField,
-                        sendKeyboardKeyReport = remoteViewModel.sendKeyboardReport,
-                        sendTextReport = { text: String, shouldSendEnter: Boolean ->
-                            remoteViewModel.sendTextReport(text, virtualKeyboardLayout, shouldSendEnter)
-                        },
-                        onShowKeyboardBottomSheetChanged = { isTextInputVisible = false },
-                        virtualKeyboardLayout = virtualKeyboardLayout
-                    )
-                }
-            }
-        },
-        modifier = modifier
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun StatelessRemoteScreen(
-    deviceName: String,
-    topBarActions: @Composable (RowScope.() -> Unit),
-    keyMouseLayout: @Composable () -> Unit,
-    overlayView: @Composable () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    AppScaffold(
-        title = deviceName,
-        modifier = modifier,
-        scrollBehavior = null,
-        topBarActions = topBarActions
-    ) { innerPadding ->
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            keyMouseLayout()
         }
 
         // Dialog / ModalBottomSheet
-        overlayView()
+        when {
+            bluetoothDeviceHidConnectionState.state == BluetoothHidDevice.STATE_DISCONNECTING -> {
+                LoadingDialog(
+                    title = stringResource(id = R.string.connection),
+                    message = stringResource(id = R.string.bluetooth_device_disconnecting_message, bluetoothDeviceHidConnectionState.deviceName),
+                    buttonText = stringResource(id = R.string.disconnect),
+                    onButtonClick = {
+                        remoteViewModel.disconnectDevice()
+                        BluetoothHidService.stop(context) // force disconnection
+                    }
+                )
+            }
+            isHelpBottomSheetVisible -> {
+                RemoteScreenHelpModalBottomSheet(
+                    onDismissRequest = { isHelpBottomSheetVisible = false },
+                    modifier = Modifier
+                )
+            }
+            isTextInputVisible -> {
+                var virtualKeyboardLayout: VirtualKeyboardLayout by remember {
+                    mutableStateOf(getKeyboardLayout(remoteSettings.keyboardLanguage))
+                }
+
+                LaunchedEffect(remoteSettings.keyboardLanguage) {
+                    virtualKeyboardLayout = getKeyboardLayout(remoteSettings.keyboardLanguage)
+                }
+
+                VirtualKeyboardModalBottomSheet(
+                    mustClearInputField = remoteSettings.mustClearInputField,
+                    sendKeyboardKeyReport = remoteViewModel.sendKeyboardReport,
+                    sendTextReport = { text: String, shouldSendEnter: Boolean ->
+                        remoteViewModel.sendTextReport(text, virtualKeyboardLayout, shouldSendEnter)
+                    },
+                    onShowKeyboardBottomSheetChanged = { isTextInputVisible = false },
+                    virtualKeyboardLayout = virtualKeyboardLayout
+                )
+            }
+        }
     }
+}
+
+@Composable
+private fun RemoteControlBar(
+    deviceName: String,
+    isKeyboardVisible: Boolean,
+    isTouchpadVisible: Boolean,
+    onToggleKeyboard: () -> Unit,
+    onToggleTouchpad: () -> Unit,
+    onTextInput: () -> Unit,
+    onDisconnect: () -> Unit,
+    onHelp: () -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.padding(top = 28.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceColorAtElevation(surfaceElevationHigh()),
+        shadowElevation = 6.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            Text(
+                text = deviceName,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(start = 8.dp, end = 2.dp)
+                    .widthIn(max = 180.dp)
+            )
+
+            // Keyboard show/hide (keyboard hidden -> touchpad-only mode)
+            BasicIconButton(
+                onClick = onToggleKeyboard,
+                icon = if (isKeyboardVisible) AppIcons.Mouse else AppIcons.Keyboard,
+                contentDescription = stringResource(id = if (isKeyboardVisible) R.string.mouse else R.string.keyboard)
+            )
+
+            // Touchpad show/hide
+            BasicIconButton(
+                onClick = onToggleTouchpad,
+                icon = if (isTouchpadVisible) AppIcons.Cancel else AppIcons.Touchpad,
+                contentDescription = stringResource(id = if (isTouchpadVisible) R.string.touchpad_hide else R.string.touchpad_show)
+            )
+
+            // Text input (virtual keyboard)
+            BasicIconButton(
+                onClick = onTextInput,
+                icon = AppIcons.Key,
+                contentDescription = stringResource(id = R.string.text_input)
+            )
+
+            // Disconnect
+            BasicIconButton(
+                onClick = onDisconnect,
+                icon = AppIcons.Disconnect,
+                contentDescription = stringResource(id = R.string.disconnect)
+            )
+
+            // Help
+            BasicIconButton(
+                onClick = onHelp,
+                icon = AppIcons.Help,
+                contentDescription = stringResource(id = R.string.help)
+            )
+
+            // Settings
+            BasicIconButton(
+                onClick = onSettings,
+                icon = AppIcons.Settings,
+                contentDescription = stringResource(id = R.string.settings)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ControlBarHandle(
+    onReveal: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = modifier
+            .width(88.dp)
+            .height(dimensionResource(id = R.dimen.remote_control_handle_height))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onReveal
+            ),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .width(44.dp)
+                .height(4.dp)
+                .background(
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(2.dp)
+                )
+        )
+    }
+}
+
+@Composable
+private fun TopEdgeDragRevealArea(
+    onReveal: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentOnReveal by rememberUpdatedState(onReveal)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(16.dp)
+            .pointerInput(Unit) {
+                var accumulated = 0f
+                val threshold = 16.dp.toPx()
+                detectVerticalDragGestures(
+                    onDragStart = { accumulated = 0f },
+                    onDragEnd = { accumulated = 0f },
+                    onDragCancel = { accumulated = 0f },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        accumulated += dragAmount
+                        if (accumulated > threshold) {
+                            accumulated = 0f
+                            currentOnReveal()
+                        }
+                    }
+                )
+            }
+    )
 }
 
 /**
  * Landscape split view: keyboard on the left, touchpad on the right.
  *
  * The split ratio is adjusted by dragging the divider between the two areas
- * (persisted on drag end). Either area can be hidden from the top bar.
+ * (persisted on drag end). Either area can be hidden from the control bar.
  */
 @Composable
 private fun KeyMouseLayout(
@@ -248,10 +445,11 @@ private fun KeyMouseLayout(
     var dragAnchorX: Float by remember { mutableStateOf(0f) }
     var dragAnchorWeight: Float by remember { mutableStateOf(0f) }
 
-    val dividerWidthPx = with(LocalDensity.current) { DIVIDER_WIDTH.dp.roundToPx() }
+    val dividerWidth = dimensionResource(id = R.dimen.remote_divider_width)
+    val dividerWidthPx = with(LocalDensity.current) { dividerWidth.roundToPx() }
 
     BoxWithConstraints(
-        modifier = modifier.padding(dimensionResource(id = R.dimen.padding_large))
+        modifier = modifier.padding(dimensionResource(id = R.dimen.remote_content_padding))
     ) {
         val totalWidthPx = constraints.maxWidth
 
@@ -355,7 +553,7 @@ private fun TouchpadDivider(
 
     Box(
         modifier = modifier
-            .width(DIVIDER_WIDTH.dp)
+            .width(dimensionResource(id = R.dimen.remote_divider_width))
             .onGloballyPositioned { dividerRootX = it.positionInRoot().x }
             .pointerInput(usableWidth) {
                 awaitEachGesture {
@@ -412,113 +610,4 @@ private fun TouchpadArea(
         sendGestureReport = sendGestureReport,
         modifier = modifier
     )
-}
-
-@Composable
-private fun TopBarActions(
-    navigateToSettings: () -> Unit,
-    disconnectDevice: () -> Unit,
-    isKeyboardVisible: Boolean,
-    onKeyboardVisibleChanged: (Boolean) -> Unit,
-    isTouchpadVisible: Boolean,
-    onTouchpadVisibleChanged: (Boolean) -> Unit,
-    onTextInputVisibleChanged: () -> Unit,
-    isHelpBottomSheetVisible: Boolean,
-    onHelpBottomSheetVisibleChanged: (Boolean) -> Unit
-) {
-    // Keyboard show/hide
-    FadeAnimatedContent(targetState = isKeyboardVisible) {
-        when (it) {
-            true -> {
-                // Hide keyboard -> touchpad-only mode
-                BasicIconButton(
-                    onClick = { onKeyboardVisibleChanged(false) },
-                    icon = AppIcons.Mouse,
-                    contentDescription = stringResource(id = R.string.mouse)
-                )
-            }
-
-            false -> {
-                // Show keyboard
-                BasicIconButton(
-                    onClick = { onKeyboardVisibleChanged(true) },
-                    icon = AppIcons.Keyboard,
-                    contentDescription = stringResource(id = R.string.keyboard)
-                )
-            }
-        }
-    }
-
-    // Touchpad show/hide
-    FadeAnimatedContent(targetState = isTouchpadVisible) {
-        when (it) {
-            true -> {
-                // Hide touchpad -> keyboard-only mode
-                BasicIconButton(
-                    onClick = { onTouchpadVisibleChanged(false) },
-                    icon = AppIcons.Cancel,
-                    contentDescription = stringResource(id = R.string.touchpad_hide)
-                )
-            }
-
-            false -> {
-                // Show touchpad
-                BasicIconButton(
-                    onClick = { onTouchpadVisibleChanged(true) },
-                    icon = AppIcons.Touchpad,
-                    contentDescription = stringResource(id = R.string.touchpad_show)
-                )
-            }
-        }
-    }
-
-    MoreOverflowMenu { closeDropdownMenu: () -> Unit ->
-
-        // Text input (virtual keyboard)
-        BasicDropdownMenuItem(
-            text = stringResource(id = R.string.text_input),
-            icon = AppIcons.Key,
-            onClick = {
-                closeDropdownMenu()
-                onTextInputVisibleChanged()
-            }
-        )
-
-        // Disconnect
-        BasicDropdownMenuItem(
-            text = stringResource(id = R.string.disconnect),
-            icon = AppIcons.Disconnect,
-            onClick = {
-                closeDropdownMenu()
-                disconnectDevice()
-            }
-        )
-
-        // Divider
-        HorizontalDivider(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(dimensionResource(id = R.dimen.padding_medium))
-        )
-
-        // Help
-        BasicDropdownMenuItem(
-            text = stringResource(id = R.string.help),
-            icon = AppIcons.Help,
-            onClick = {
-                closeDropdownMenu()
-                onHelpBottomSheetVisibleChanged(!isHelpBottomSheetVisible)
-            }
-        )
-
-        // Settings
-        BasicDropdownMenuItem(
-            text = stringResource(id = R.string.settings),
-            icon = AppIcons.Settings,
-            onClick = {
-                closeDropdownMenu()
-                navigateToSettings()
-            }
-        )
-    }
 }

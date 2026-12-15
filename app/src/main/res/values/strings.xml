@@ -239,6 +239,9 @@
     <string name="mouse_wheel_up">Swipe up</string>
     <string name="mouse_wheel_down">Swipe down</string>
     <string name="mouse_pad_tap">Tap</string>
+    <string name="mouse_button_left">Left</string>
+    <string name="mouse_button_middle">Middle</string>
+    <string name="mouse_button_right">Right</string>
 
     <!-- Notification -->
     <string name="notification_channel_name">Bluetooth HID connection</string>

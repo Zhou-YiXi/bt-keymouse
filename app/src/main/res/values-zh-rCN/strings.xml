@@ -244,4 +244,10 @@
     <string name="mouse_scroll_speed">滚动速度</string>
     <string name="show_remote_buttons_in_notification">在通知中显示遥控按钮</string>
     <string name="keyboard_arabic">阿拉伯语</string>
+    <string name="mouse_button_left">左键</string>
+    <string name="mouse_button_middle">中键</string>
+    <string name="mouse_button_right">右键</string>
+    <string name="touchpad_show">显示触控板</string>
+    <string name="touchpad_hide">隐藏触控板</string>
+    <string name="text_input">文本输入</string>
 </resources>
