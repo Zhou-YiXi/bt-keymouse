@@ -150,6 +150,12 @@ fun MousePad(
                                         sendMousePosition = sendMousePosition
                                     )
 
+                                    // Capture tap state before doTap resets it, so a
+                                    // completed single-finger tap can arm the drag.
+                                    val tapFingerCountBefore = tapFingerCount.value
+                                    val tapStartBefore = tapStartTimestamp.value
+                                    val tapDriftBefore = tapAccumulatedDrift.value
+
                                     doTap(
                                         inputChanges = inputChanges,
                                         tapStartTimestamp = tapStartTimestamp.value,
@@ -162,11 +168,19 @@ fun MousePad(
                                         onGesture = { gesture -> fire(gesture) }
                                     )
 
+                                    if (!drag.active && pressedCount == 0 && inputChanges.isNotEmpty()) {
+                                        val wasSingleTap = tapFingerCountBefore == 1 &&
+                                            tapStartBefore != 0L &&
+                                            (System.currentTimeMillis() - tapStartBefore) < TAP_DURATION_MAX &&
+                                            tapDriftBefore < TAP_DRIFT_MAX_PX
+                                        drag.lastTapWasSingle = wasSingleTap
+                                        drag.lastTapUpTimestamp = if (wasSingleTap) System.currentTimeMillis() else 0L
+                                    }
+
                                     if (!drag.active) {
                                         doDoubleTapDragStart(
                                             inputChanges = inputChanges,
                                             drag = drag,
-                                            onDragStart = { sendMouseAction(MouseAction.MOUSE_CLICK_LEFT) },
                                             consumeTap = {
                                                 tapStartTimestamp.value = 0L
                                                 tapFingerCount.value = 0
@@ -204,12 +218,6 @@ fun MousePad(
                                         pendingUpHoldJob?.cancel()
                                         fire(TouchpadGesture.THREE_FINGER_SWIPE_UP)
                                     }
-                                }
-
-                                // Remember when the last qualifying single-finger tap ended.
-                                if (!drag.active && pressedCount == 0 && inputChanges.isNotEmpty()) {
-                                    drag.lastTapUpTimestamp = System.currentTimeMillis()
-                                    drag.lastTapWasSingle = tapFingerCount.value == 1
                                 }
 
                                 // Drag mode: lift -> release left button and leave drag mode.
@@ -260,7 +268,6 @@ internal class DoubleTapDragState {
 private fun doDoubleTapDragStart(
     inputChanges: List<PointerInputChange>,
     drag: DoubleTapDragState,
-    onDragStart: () -> Unit,
     consumeTap: () -> Unit
 ) {
     if (drag.active) return
@@ -300,6 +307,7 @@ private fun handleDragMove(
         drag.restJitter += hypot(delta.x.toDouble(), delta.y.toDouble()).toFloat()
         if (drag.restJitter < slopPx) return
         drag.buttonDown = true
+        android.util.Log.d("KeyMouse", "drag: left button down")
         sendMouseAction(MouseAction.MOUSE_CLICK_LEFT)
     }
 
