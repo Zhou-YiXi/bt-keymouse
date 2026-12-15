@@ -49,9 +49,9 @@
     <string name="gesture_scheme_windows">Windows（电脑）</string>
     <string name="gesture_scheme_android">Android（手机/平板）</string>
     <string name="help_touchpad_gestures_title">触控板手势</string>
-    <string name="help_touchpad_gestures_message">单指轻点：左键。双指轻点：右键。三指轻点：中键。单指滑动：移动指针。双指滑动：滚动。双指捏合：缩放。三指上/下/左/右滑：任务视图、显示桌面或切换应用（Alt+Tab）。四指轻点：通知中心。四指左右滑：切换虚拟桌面。手势行为取决于设置中选择的手势方案（Windows 或 Android）。</string>
-        <string name="help_gestures_windows">Windows：三指左右滑切换应用，上滑任务视图，下滑显示桌面；四指左右滑切换虚拟桌面，轻点通知中心。双指捏合缩放。</string>
-    <string name="help_gestures_android">Android：三指左右滑打开最近任务，上滑回桌面，下滑拉通知栏，三指轻点返回；四指下滑截图，上滑锁屏。双指捏合缩放。</string>
+    <string name="help_touchpad_gestures_message">单指滑动：移动指针。单指轻点：左键。双指轻点：右键。双指上下滑：滚动。双指左右滑：横向滚动/翻页。双指捏合：缩放。手势行为取决于设置中选择的手势方案（Windows 或 Android）。</string>
+        <string name="help_gestures_windows">Windows：三指左/右滑切换下一个/上一个应用（Alt+Tab / Shift+Alt+Tab），三指上滑显示桌面，三指上滑并停顿打开任务视图，三指下滑打开通知中心；四指左右滑切换虚拟桌面，四指轻点通知中心。双指捏合缩放。</string>
+    <string name="help_gestures_android">Android（对齐小米平板 8/8 Pro 悬浮键盘）：双指从触控板左/右边缘向内滑返回；三指上滑回主屏幕；三指上滑并停顿打开最近任务；三指下滑截屏；三指左/右滑切换下一个/上一个应用；双指轻点打开右键菜单。四指上滑仍可锁屏。</string>
     <string name="keyboard_and_touchpad">键盘与触控板</string>
     <string name="help_mouse_message">轻触触控板为左键，双指轻触为右键，双指滑动滚动，长按拖动为拖拽。触控板下方按钮为鼠标左/中/右键，右侧滚动条用于滚轮。</string>
     <string name="help_layout_message">拖动键盘与触控板之间的把手可调整两侧大小，比例会自动保存。使用顶栏图标可显示或隐藏键盘与触控板。</string>

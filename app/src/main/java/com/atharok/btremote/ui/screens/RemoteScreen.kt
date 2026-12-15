@@ -427,7 +427,7 @@ private fun KeyMouseLayout(
     isTouchpadVisible: Boolean,
     remoteSettings: RemoteSettings,
     sendKeyboardKeyReport: (ByteArray) -> Unit,
-    sendMouseKeyReport: (input: MouseAction, x: Float, y: Float, wheel: Float) -> Unit,
+    sendMouseKeyReport: (input: MouseAction, x: Float, y: Float, wheel: Float, pan: Float) -> Unit,
     sendGestureReport: (reportId: Int, press: ByteArray, release: ByteArray) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -596,7 +596,7 @@ private fun TouchpadDivider(
 @Composable
 private fun TouchpadArea(
     remoteSettings: RemoteSettings,
-    sendMouseKeyReport: (input: MouseAction, x: Float, y: Float, wheel: Float) -> Unit,
+    sendMouseKeyReport: (input: MouseAction, x: Float, y: Float, wheel: Float, pan: Float) -> Unit,
     sendGestureReport: (reportId: Int, press: ByteArray, release: ByteArray) -> Unit,
     modifier: Modifier = Modifier
 ) {

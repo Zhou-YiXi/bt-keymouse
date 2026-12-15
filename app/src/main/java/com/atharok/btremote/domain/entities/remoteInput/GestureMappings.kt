@@ -20,9 +20,11 @@ enum class GestureScheme {
  * Directional multi-finger swipe / tap gesture performed on the touchpad.
  */
 enum class TouchpadGesture {
+    TWO_FINGER_EDGE_BACK,
     THREE_FINGER_SWIPE_LEFT,
     THREE_FINGER_SWIPE_RIGHT,
     THREE_FINGER_SWIPE_UP,
+    THREE_FINGER_SWIPE_UP_HOLD,
     THREE_FINGER_SWIPE_DOWN,
     THREE_FINGER_TAP,
     FOUR_FINGER_SWIPE_LEFT,
@@ -69,6 +71,7 @@ object GestureMappings {
 
     // HID keyboard modifier bits
     private const val MOD_CTRL: Byte = 0x01
+    private const val MOD_SHIFT: Byte = 0x02
     private const val MOD_ALT: Byte = 0x04
     private const val MOD_META: Byte = 0x08
 
@@ -88,24 +91,34 @@ object GestureMappings {
     private const val USAGE_VOICE_COMMAND = 0x0CF
     private const val USAGE_SLEEP = 0x032
 
+    // Alt+Tab (next app) and Shift+Alt+Tab (previous app)
+    private val NEXT_APP = byteArrayOf(MOD_ALT, KEY_TAB)
+    private val PREVIOUS_APP = byteArrayOf((MOD_SHIFT.toInt() or MOD_ALT.toInt()).toByte(), KEY_TAB)
+
     fun reportFor(gesture: TouchpadGesture, scheme: GestureScheme): GestureReport? = when (scheme) {
         GestureScheme.WINDOWS -> windowsReport(gesture)
         GestureScheme.ANDROID -> androidReport(gesture)
     }
 
     private fun windowsReport(gesture: TouchpadGesture): GestureReport? = when (gesture) {
-        // App switching: Alt+Tab / Shift+Alt+Tab
-        TouchpadGesture.THREE_FINGER_SWIPE_LEFT,
-        TouchpadGesture.THREE_FINGER_SWIPE_RIGHT ->
-            GestureReport.keyboard(press = byteArrayOf(MOD_ALT, KEY_TAB))
+        // Two-finger swipe inward from the touchpad's left/right edge -> Back
+        TouchpadGesture.TWO_FINGER_EDGE_BACK ->
+            GestureReport.keyboard(press = byteArrayOf(MOD_ALT, KEY_LEFT))
 
-        // Task view / show desktop
+        // Quick app switch: left = next app, right = previous app
+        TouchpadGesture.THREE_FINGER_SWIPE_LEFT ->
+            GestureReport.keyboard(press = NEXT_APP)
+        TouchpadGesture.THREE_FINGER_SWIPE_RIGHT ->
+            GestureReport.keyboard(press = PREVIOUS_APP)
+
+        // Up = show desktop; up and hold = task view; down = notification center
         TouchpadGesture.THREE_FINGER_SWIPE_UP ->
+            GestureReport.keyboard(press = byteArrayOf(MOD_META, KEY_D))
+        TouchpadGesture.THREE_FINGER_SWIPE_UP_HOLD ->
             GestureReport.keyboard(press = byteArrayOf(MOD_META, KEY_TAB))
         TouchpadGesture.THREE_FINGER_SWIPE_DOWN ->
-            GestureReport.keyboard(press = byteArrayOf(MOD_META, KEY_D))
+            GestureReport.keyboard(press = byteArrayOf(MOD_META, KEY_N))
 
-        // Keep middle click on three-finger tap (more useful than Win+S search)
         TouchpadGesture.THREE_FINGER_TAP -> null
 
         // Virtual desktop switching
@@ -124,34 +137,36 @@ object GestureMappings {
     }
 
     private fun androidReport(gesture: TouchpadGesture): GestureReport? = when (gesture) {
-        // Recents (Meta+Tab chord is intercepted by Android's PhoneWindowManager)
-        TouchpadGesture.THREE_FINGER_SWIPE_LEFT,
-        TouchpadGesture.THREE_FINGER_SWIPE_RIGHT ->
-            GestureReport.keyboard(press = byteArrayOf(MOD_META, KEY_TAB))
-
-        // Home / notification shade
-        TouchpadGesture.THREE_FINGER_SWIPE_UP ->
-            GestureReport.consumer(USAGE_AC_HOME)
-        // AOSP's Generic.kl has no HID usage mapped to NOTIFICATION
-        // (0x2A2/0x1A2 are ALL_APPS, i.e. the app drawer), so no HID key can
-        // open the shade on stock Android. The system chord Meta+N is handled
-        // by WindowManagerService instead.
-        TouchpadGesture.THREE_FINGER_SWIPE_DOWN ->
-            GestureReport.keyboard(press = byteArrayOf(MOD_META, KEY_N))
-
-        // Back
-        TouchpadGesture.THREE_FINGER_TAP ->
+        // Official Xiaomi Pad 8/8 Pro focus keyboard gesture:
+        // swipe in with two fingers from the left/right edge of the touchpad -> Back
+        TouchpadGesture.TWO_FINGER_EDGE_BACK ->
             GestureReport.consumer(USAGE_AC_BACK)
 
-        // Lock screen / screenshot (voice assistant removed by request)
-        TouchpadGesture.FOUR_FINGER_TAP -> null
-        TouchpadGesture.FOUR_FINGER_SWIPE_UP ->
-            GestureReport.consumer(USAGE_SLEEP)
-        TouchpadGesture.FOUR_FINGER_SWIPE_DOWN ->
+        // Official: swipe left/right with three fingers -> switch between apps
+        TouchpadGesture.THREE_FINGER_SWIPE_LEFT ->
+            GestureReport.keyboard(press = NEXT_APP)
+        TouchpadGesture.THREE_FINGER_SWIPE_RIGHT ->
+            GestureReport.keyboard(press = PREVIOUS_APP)
+
+        // Official: swipe up with three fingers -> Home;
+        // swipe up with three fingers and pause -> Recents;
+        // swipe down with three fingers -> screenshot
+        TouchpadGesture.THREE_FINGER_SWIPE_UP ->
+            GestureReport.consumer(USAGE_AC_HOME)
+        TouchpadGesture.THREE_FINGER_SWIPE_UP_HOLD ->
+            GestureReport.keyboard(press = byteArrayOf(MOD_META, KEY_TAB))
+        TouchpadGesture.THREE_FINGER_SWIPE_DOWN ->
             GestureReport.keyboard(press = byteArrayOf(0x00, KEY_PRINT_SCREEN))
 
+        // Not part of the official gesture set
+        TouchpadGesture.THREE_FINGER_TAP -> null
+        TouchpadGesture.FOUR_FINGER_TAP -> null
         TouchpadGesture.FOUR_FINGER_SWIPE_LEFT,
-        TouchpadGesture.FOUR_FINGER_SWIPE_RIGHT ->
-            GestureReport.keyboard(press = byteArrayOf(MOD_META, KEY_TAB))
+        TouchpadGesture.FOUR_FINGER_SWIPE_RIGHT,
+        TouchpadGesture.FOUR_FINGER_SWIPE_DOWN -> null
+
+        // Bonus: lock the screen with a four-finger swipe up
+        TouchpadGesture.FOUR_FINGER_SWIPE_UP ->
+            GestureReport.consumer(USAGE_SLEEP)
     }
 }

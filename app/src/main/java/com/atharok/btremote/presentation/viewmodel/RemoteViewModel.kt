@@ -56,10 +56,18 @@ class RemoteViewModel(
     }
 
     // Mouse
-    val sendMouseReport: (MouseAction, Float, Float, Float) -> Unit = { input, x, y, wheel ->
+    val sendMouseReport: (MouseAction, Float, Float, Float, Float) -> Unit = { input, x, y, wheel, pan ->
         val xInt = x.roundToInt().coerceIn(-127, 127)
         val yInt = y.roundToInt().coerceIn(-127, 127)
-        val bytes: ByteArray = byteArrayOf(input.byte, xInt.toByte(), yInt.toByte(), wheel.roundToInt().toByte())
+        val wheelInt = wheel.roundToInt().coerceIn(-127, 127)
+        val panInt = pan.roundToInt().coerceIn(-127, 127)
+        val bytes: ByteArray = byteArrayOf(
+            input.byte,
+            xInt.toByte(),
+            yInt.toByte(),
+            wheelInt.toByte(),
+            panInt.toByte()
+        )
         sendReport(MOUSE_REPORT_ID, bytes)
     }
 

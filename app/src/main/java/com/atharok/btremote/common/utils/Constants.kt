@@ -128,6 +128,14 @@ val bluetoothHidDescriptor = byteArrayOf(
     0x75.toByte(), 0x08.toByte(),                    //     Report Size (8)
     0x95.toByte(), 0x03.toByte(),                    //     Report Count (3)
     0x81.toByte(), 0x06.toByte(),                    //     Input (Data,Variable,Relative)
+    // Horizontal scroll (AC Pan) for two-finger left/right swipe
+    0x05.toByte(), 0x0C.toByte(),                    //     Usage Page (Consumer Devices)
+    0x0A.toByte(), 0x38.toByte(), 0x02.toByte(),     //     Usage (AC Pan)
+    0x15.toByte(), 0x81.toByte(),                    //     Logical Minimum (-127)
+    0x25.toByte(), 0x7F.toByte(),                    //     Logical Maximum (127)
+    0x75.toByte(), 0x08.toByte(),                    //     Report Size (8)
+    0x95.toByte(), 0x01.toByte(),                    //     Report Count (1)
+    0x81.toByte(), 0x06.toByte(),                    //     Input (Data,Variable,Relative)
     0xC0.toByte(),                                   //   End Collection
     0xC0.toByte()                                    // End Collection
 )
