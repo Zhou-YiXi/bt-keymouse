@@ -14,6 +14,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
 import com.atharok.btremote.common.utils.Ref
 import com.atharok.btremote.common.utils.TAP_DRIFT_MAX_PX
 import com.atharok.btremote.common.utils.TAP_DURATION_MAX
@@ -25,6 +26,7 @@ import com.atharok.btremote.ui.components.DefaultElevatedCard
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.hypot
 
 // Distance (px) a multi-finger gesture must travel before the direction is
 // locked and the gesture fires.
@@ -41,6 +43,12 @@ private const val TWO_FINGER_SCROLL_STEP_PX = 20f
 
 // Distance (px) two fingers must slide horizontally before the arrow key fires.
 private const val TWO_FINGER_SWIPE_TRIGGER_PX = 72f
+
+// Double-tap-and-drag: a second single-finger down within this window after a
+// tap starts the drag; finger movement is then sent as "left button held".
+private const val DOUBLE_TAP_DRAG_WINDOW_MS = 350L
+private const val DOUBLE_TAP_DRAG_SLOP_DP = 8f
+private const val DOUBLE_TAP_DRAG_RELEASE_SETTLE_MS = 30L
 
 @Composable
 fun MousePad(
@@ -61,7 +69,10 @@ fun MousePad(
     val zoomAccumulator = remember { Ref(0f) }
     val gestureState = remember { Ref(TouchpadGestureState()) }
     val twoFingerSwipeState = remember { Ref(TwoFingerSwipeState()) }
+    val doubleTapState = remember { Ref(DoubleTapDragState()) }
     val holdScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dragSlopPx = with(density) { DOUBLE_TAP_DRAG_SLOP_DP.dp.toPx() }
 
     DefaultElevatedCard(
         modifier = modifier,
@@ -73,6 +84,7 @@ fun MousePad(
                 .pointerInput(gestureScheme) {
                     var pendingUpHoldJob: Job? = null
                     var pendingUpActive = false
+                    val drag = doubleTapState.value
 
                     fun fire(gesture: TouchpadGesture) {
                         fireGesture(gesture, gestureScheme, sendGestureReport)
@@ -98,59 +110,110 @@ fun MousePad(
                         }
                     }
 
+                    fun finishDrag() {
+                        if (drag.active) {
+                            drag.active = false
+                            sendMouseAction(MouseAction.NONE)
+                        }
+                        drag.buttonDown = false
+                        drag.restJitter = 0f
+                    }
+
                     try {
                         awaitEachGesture {
                             awaitFirstDown()
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val inputChanges = event.changes
+                                val pressedCount = inputChanges.count { it.pressed }
 
-                                doMove(
-                                    mouseSpeed = mouseSpeed,
-                                    inputChanges = inputChanges,
-                                    sendMousePosition = sendMousePosition
-                                )
+                                // A second finger means this is not a single-finger drag.
+                                if (drag.active && pressedCount != 1) {
+                                    finishDrag()
+                                }
 
-                                doTap(
-                                    inputChanges = inputChanges,
-                                    tapStartTimestamp = tapStartTimestamp.value,
-                                    onTapStartTimestampChange = { tapStartTimestamp.value = it },
-                                    tapFingerCount = tapFingerCount.value,
-                                    onTapFingerCountChange = { tapFingerCount.value = it },
-                                    tapAccumulatedDrift = tapAccumulatedDrift.value,
-                                    onTapAccumulatedDriftChange = { tapAccumulatedDrift.value = it },
-                                    sendMouseAction = sendMouseAction,
-                                    onGesture = { gesture -> fire(gesture) }
-                                )
+                                val isDragging = drag.active && pressedCount == 1
+                                if (isDragging) {
+                                    handleDragMove(
+                                        inputChanges = inputChanges,
+                                        drag = drag,
+                                        mouseSpeed = mouseSpeed,
+                                        slopPx = dragSlopPx,
+                                        sendMouseAction = sendMouseAction,
+                                        sendMousePosition = sendMousePosition
+                                    )
+                                } else {
+                                    doMove(
+                                        mouseSpeed = mouseSpeed,
+                                        inputChanges = inputChanges,
+                                        sendMousePosition = sendMousePosition
+                                    )
 
-                                doWheel(
-                                    inputChanges = inputChanges,
-                                    scrollSpeed = scrollSpeed,
-                                    scrollAccumulator = scrollAccumulator,
-                                    twoFingerSwipeState = twoFingerSwipeState.value,
-                                    sendMouseScroll = sendMouseScroll,
-                                    onHorizontalSwipe = { gesture -> fire(gesture) }
-                                )
+                                    doTap(
+                                        inputChanges = inputChanges,
+                                        tapStartTimestamp = tapStartTimestamp.value,
+                                        onTapStartTimestampChange = { tapStartTimestamp.value = it },
+                                        tapFingerCount = tapFingerCount.value,
+                                        onTapFingerCountChange = { tapFingerCount.value = it },
+                                        tapAccumulatedDrift = tapAccumulatedDrift.value,
+                                        onTapAccumulatedDriftChange = { tapAccumulatedDrift.value = it },
+                                        sendMouseAction = sendMouseAction,
+                                        onGesture = { gesture -> fire(gesture) }
+                                    )
 
-                                doZoom(
-                                    inputChanges = inputChanges,
-                                    zoomAccumulator = zoomAccumulator,
-                                    scrollSpeed = scrollSpeed,
-                                    sendMouseScroll = sendMouseScroll
-                                )
+                                    if (!drag.active) {
+                                        doDoubleTapDragStart(
+                                            inputChanges = inputChanges,
+                                            drag = drag,
+                                            onDragStart = { sendMouseAction(MouseAction.MOUSE_CLICK_LEFT) },
+                                            consumeTap = {
+                                                tapStartTimestamp.value = 0L
+                                                tapFingerCount.value = 0
+                                                tapAccumulatedDrift.value = 0f
+                                            }
+                                        )
+                                    }
 
-                                doMultiFingerGesture(
-                                    inputChanges = inputChanges,
-                                    gestureState = gestureState.value,
-                                    onGesture = { gesture -> handleMultiFingerGesture(gesture) }
-                                )
+                                    doWheel(
+                                        inputChanges = inputChanges,
+                                        scrollSpeed = scrollSpeed,
+                                        scrollAccumulator = scrollAccumulator,
+                                        twoFingerSwipeState = twoFingerSwipeState.value,
+                                        sendMouseScroll = sendMouseScroll,
+                                        onHorizontalSwipe = { gesture -> fire(gesture) }
+                                    )
 
-                                // All fingers lifted while a three-finger swipe-up is
-                                // still pending: fire the short swipe-up action.
-                                if (pendingUpActive && inputChanges.none { it.pressed }) {
-                                    pendingUpActive = false
-                                    pendingUpHoldJob?.cancel()
-                                    fire(TouchpadGesture.THREE_FINGER_SWIPE_UP)
+                                    doZoom(
+                                        inputChanges = inputChanges,
+                                        zoomAccumulator = zoomAccumulator,
+                                        scrollSpeed = scrollSpeed,
+                                        sendMouseScroll = sendMouseScroll
+                                    )
+
+                                    doMultiFingerGesture(
+                                        inputChanges = inputChanges,
+                                        gestureState = gestureState.value,
+                                        onGesture = { gesture -> handleMultiFingerGesture(gesture) }
+                                    )
+
+                                    // All fingers lifted while a three-finger swipe-up is
+                                    // still pending: fire the short swipe-up action.
+                                    if (pendingUpActive && inputChanges.none { it.pressed }) {
+                                        pendingUpActive = false
+                                        pendingUpHoldJob?.cancel()
+                                        fire(TouchpadGesture.THREE_FINGER_SWIPE_UP)
+                                    }
+                                }
+
+                                // Remember when the last qualifying single-finger tap ended.
+                                if (!drag.active && pressedCount == 0 && inputChanges.isNotEmpty()) {
+                                    drag.lastTapUpTimestamp = System.currentTimeMillis()
+                                    drag.lastTapWasSingle = tapFingerCount.value == 1
+                                }
+
+                                // Drag mode: lift -> release left button and leave drag mode.
+                                if (drag.active && pressedCount == 0) {
+                                    finishDrag()
                                 }
 
                                 inputChanges.forEach { it.consume() }
@@ -158,6 +221,7 @@ fun MousePad(
                         }
                     } finally {
                         pendingUpHoldJob?.cancel()
+                        finishDrag()
                     }
                 }
         )
@@ -174,6 +238,73 @@ private fun doMove(
     if(inputChanges.size != 1) return
     val delta: Offset = inputChanges.first().positionChange()
     sendMousePosition(delta.x * mouseSpeed, delta.y * mouseSpeed)
+}
+
+/**
+ * Double-tap-and-drag state. The first tap ends normally (left click as usual);
+ * if a single finger touches down again within [DOUBLE_TAP_DRAG_WINDOW_MS] of
+ * that tap, the second press becomes a held left button, so moving the finger
+ * drags on the controlled device.
+ */
+internal class DoubleTapDragState {
+    var lastTapUpTimestamp: Long = 0L
+    var lastTapWasSingle: Boolean = false
+
+    var active: Boolean = false
+    var buttonDown: Boolean = false
+    var restJitter: Float = 0f
+    var pressedAt: Long = 0L
+}
+
+private fun doDoubleTapDragStart(
+    inputChanges: List<PointerInputChange>,
+    drag: DoubleTapDragState,
+    onDragStart: () -> Unit,
+    consumeTap: () -> Unit
+) {
+    if (drag.active) return
+    if (drag.lastTapUpTimestamp == 0L || !drag.lastTapWasSingle) return
+
+    // Only a fresh single-finger down starts the drag.
+    val down = inputChanges.singleOrNull { it.changedToDown() } ?: return
+    if (inputChanges.count { it.pressed } != 1) return
+
+    val now = System.currentTimeMillis()
+    if (now - drag.lastTapUpTimestamp > DOUBLE_TAP_DRAG_WINDOW_MS) return
+
+    drag.lastTapUpTimestamp = 0L
+    drag.lastTapWasSingle = false
+    drag.active = true
+    drag.buttonDown = false
+    drag.restJitter = 0f
+    drag.pressedAt = now
+    consumeTap()
+    android.util.Log.d("KeyMouse", "double-tap drag start at ${down.position}")
+}
+
+private fun handleDragMove(
+    inputChanges: List<PointerInputChange>,
+    drag: DoubleTapDragState,
+    mouseSpeed: Float,
+    slopPx: Float,
+    sendMouseAction: (MouseAction) -> Unit,
+    sendMousePosition: (Float, Float) -> Unit
+) {
+    val change = inputChanges.singleOrNull { it.pressed } ?: return
+    val delta = change.positionChange()
+
+    if (!drag.buttonDown) {
+        // Require a small move before pressing the left button so accidental
+        // double taps do not turn into drags.
+        drag.restJitter += hypot(delta.x.toDouble(), delta.y.toDouble()).toFloat()
+        if (drag.restJitter < slopPx) return
+        drag.buttonDown = true
+        sendMouseAction(MouseAction.MOUSE_CLICK_LEFT)
+    }
+
+    if (delta.x != 0f || delta.y != 0f) {
+        sendMousePosition(delta.x * mouseSpeed, delta.y * mouseSpeed)
+    }
 }
 
 private fun doTap(

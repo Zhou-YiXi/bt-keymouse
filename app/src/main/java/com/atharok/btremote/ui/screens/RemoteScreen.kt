@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -147,6 +148,14 @@ fun RemoteScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            // Tap anywhere outside the control bar to dismiss it.
+            .pointerInput(isControlBarVisible) {
+                if (isControlBarVisible) {
+                    detectTapGestures {
+                        isControlBarVisible = false
+                    }
+                }
+            }
     ) {
         KeyMouseLayout(
             touchpadWeight = remoteSettings.touchpadWeight,
@@ -165,16 +174,16 @@ fun RemoteScreen(
         // Invisible strip along the top edge: swipe down to reveal the control bar.
         TopEdgeDragRevealArea(
             onReveal = {
-                isControlBarVisible = true
+                isControlBarVisible = !isControlBarVisible
                 controlBarInteraction++
             },
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
-        // Small drag handle at the top center: tap or drag down to reveal controls.
+        // Small drag handle at the top center: tap or drag down to toggle controls.
         ControlBarHandle(
             onReveal = {
-                isControlBarVisible = true
+                isControlBarVisible = !isControlBarVisible
                 controlBarInteraction++
             },
             modifier = Modifier
@@ -193,7 +202,9 @@ fun RemoteScreen(
                 isKeyboardVisible = isKeyboardVisible,
                 isTouchpadVisible = isTouchpadVisible,
                 onToggleKeyboard = {
-                    controlBarInteraction++
+                    // Collapse the bar right after a mode switch instead of
+                    // restarting the full auto-hide timer.
+                    isControlBarVisible = false
                     if (isKeyboardVisible) {
                         isKeyboardVisible = false
                         remoteViewModel.saveTouchpadEnabled(true) // keyboard hidden -> touchpad on
@@ -202,7 +213,7 @@ fun RemoteScreen(
                     }
                 },
                 onToggleTouchpad = {
-                    controlBarInteraction++
+                    isControlBarVisible = false
                     if (isTouchpadVisible) {
                         remoteViewModel.saveTouchpadEnabled(false)
                         isKeyboardVisible = true // touchpad hidden -> keyboard on
@@ -211,19 +222,19 @@ fun RemoteScreen(
                     }
                 },
                 onTextInput = {
-                    controlBarInteraction++
+                    isControlBarVisible = false
                     isTextInputVisible = true
                 },
                 onDisconnect = {
-                    controlBarInteraction++
+                    isControlBarVisible = false
                     remoteViewModel.disconnectDevice()
                 },
                 onHelp = {
-                    controlBarInteraction++
+                    isControlBarVisible = false
                     isHelpBottomSheetVisible = true
                 },
                 onSettings = {
-                    controlBarInteraction++
+                    isControlBarVisible = false
                     navigateToSettings()
                 }
             )
