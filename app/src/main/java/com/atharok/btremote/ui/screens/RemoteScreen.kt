@@ -168,6 +168,7 @@ fun RemoteScreen(
             sendKeyboardKeyReport = remoteViewModel.sendKeyboardReport,
             sendMouseKeyReport = remoteViewModel.sendMouseReport,
             sendGestureReport = remoteViewModel.sendGestureReport,
+            onTestTouchSwipe = remoteViewModel.sendTestTouchSwipe,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -440,6 +441,7 @@ private fun KeyMouseLayout(
     sendKeyboardKeyReport: (ByteArray) -> Unit,
     sendMouseKeyReport: (input: MouseAction, x: Float, y: Float, wheel: Float) -> Unit,
     sendGestureReport: (reportId: Int, press: ByteArray, release: ByteArray) -> Unit,
+    onTestTouchSwipe: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     // Split ratio held as primitive state and read during the MEASURE phase
@@ -503,6 +505,7 @@ private fun KeyMouseLayout(
                     remoteSettings = remoteSettings,
                     sendMouseKeyReport = sendMouseKeyReport,
                     sendGestureReport = sendGestureReport,
+                    onTestTouchSwipe = onTestTouchSwipe,
                     modifier = Modifier.fillMaxSize() // takes the remaining width
                 )
             }
@@ -609,6 +612,7 @@ private fun TouchpadArea(
     remoteSettings: RemoteSettings,
     sendMouseKeyReport: (input: MouseAction, x: Float, y: Float, wheel: Float) -> Unit,
     sendGestureReport: (reportId: Int, press: ByteArray, release: ByteArray) -> Unit,
+    onTestTouchSwipe: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     MousePadLayout(
@@ -619,6 +623,7 @@ private fun TouchpadArea(
         gestureScheme = remoteSettings.gestureScheme,
         sendMouseInput = sendMouseKeyReport,
         sendGestureReport = sendGestureReport,
+        onTestTouchSwipe = onTestTouchSwipe,
         modifier = modifier
     )
 }

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.atharok.btremote.common.utils.KEYBOARD_REPORT_ID
 import com.atharok.btremote.common.utils.GESTURE_HOLD_MILLIS
 import com.atharok.btremote.common.utils.MOUSE_REPORT_ID
+import com.atharok.btremote.common.utils.TOUCHSCREEN_REPORT_ID
 import com.atharok.btremote.domain.entities.remoteInput.GestureScheme
 import com.atharok.btremote.domain.entities.remoteInput.MouseAction
 import com.atharok.btremote.domain.entities.remoteInput.keyboard.virtualKeyboard.VirtualKeyboardLayout
@@ -62,6 +63,42 @@ class RemoteViewModel(
         val wheelInt = wheel.roundToInt().coerceIn(-127, 127)
         val bytes: ByteArray = byteArrayOf(input.byte, xInt.toByte(), yInt.toByte(), wheelInt.toByte())
         sendReport(MOUSE_REPORT_ID, bytes)
+    }
+
+    // Touchscreen (Digitizer) minimal test: report = tip switch (1 byte) + X (int16 LE) + Y (int16 LE)
+    private var touchScreenJob: Job? = null
+    val sendTestTouchSwipe: () -> Unit = {
+        touchScreenJob?.cancel()
+        touchScreenJob = viewModelScope.launch(Dispatchers.Default) {
+            fun touchReport(down: Boolean, x: Int, y: Int): ByteArray {
+                val bx = x.coerceIn(0, 32767)
+                val by = y.coerceIn(0, 32767)
+                return byteArrayOf(
+                    if (down) 1 else 0,
+                    (bx and 0xFF).toByte(), ((bx shr 8) and 0xFF).toByte(),
+                    (by and 0xFF).toByte(), ((by shr 8) and 0xFF).toByte()
+                )
+            }
+
+            try {
+                // Synthetic single-finger swipe across the middle of the screen (normalized 0..32767).
+                val steps = 24
+                val x0 = 8000
+                val x1 = 24000
+                val y = 16000
+                sendReport(TOUCHSCREEN_REPORT_ID, touchReport(true, x0, y))
+                for (i in 1..steps) {
+                    delay(16)
+                    val x = x0 + (x1 - x0) * i / steps
+                    sendReport(TOUCHSCREEN_REPORT_ID, touchReport(true, x, y))
+                }
+                delay(30)
+                sendReport(TOUCHSCREEN_REPORT_ID, touchReport(false, x1, y))
+                android.util.Log.d("KeyMouse", "test touch swipe sent")
+            } finally {
+                sendReport(TOUCHSCREEN_REPORT_ID, touchReport(false, 0, 0))
+            }
+        }
     }
 
     // Keyboard

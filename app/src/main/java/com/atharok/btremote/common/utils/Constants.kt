@@ -60,6 +60,7 @@ const val USE_MOUSE_NAVIGATION_BY_DEFAULT = true
 const val KEYBOARD_REPORT_ID = 0x01
 const val MOUSE_REPORT_ID = 0x02
 const val REMOTE_REPORT_ID = 0x03
+const val TOUCHSCREEN_REPORT_ID = 0x04
 
 val REMOTE_INPUT_NONE = byteArrayOf(0x00, 0x00)
 
@@ -128,6 +129,32 @@ val bluetoothHidDescriptor = byteArrayOf(
     0x75.toByte(), 0x08.toByte(),                    //     Report Size (8)
     0x95.toByte(), 0x03.toByte(),                    //     Report Count (3)
     0x81.toByte(), 0x06.toByte(),                    //     Input (Data,Variable,Relative)
+    0xC0.toByte(),                                   //   End Collection
+    0xC0.toByte(),                                   // End Collection
+
+    // Touchscreen (HID Digitizer, single contact) - used for multi-finger gestures
+    0x05.toByte(), 0x0D.toByte(),                    // Usage Page (Digitizers)
+    0x09.toByte(), 0x04.toByte(),                    // Usage (Touch Screen)
+    0xA1.toByte(), 0x01.toByte(),                    // Collection (Application)
+    0x85.toByte(), TOUCHSCREEN_REPORT_ID.toByte(),   //   Report ID (4)
+    0x09.toByte(), 0x20.toByte(),                    //   Usage (Finger)
+    0xA1.toByte(), 0x00.toByte(),                    //   Collection (Physical)
+    0x09.toByte(), 0x42.toByte(),                    //     Usage (Tip Switch)
+    0x15.toByte(), 0x00.toByte(),                    //     Logical Minimum (0)
+    0x25.toByte(), 0x01.toByte(),                    //     Logical Maximum (1)
+    0x75.toByte(), 0x01.toByte(),                    //     Report Size (1)
+    0x95.toByte(), 0x01.toByte(),                    //     Report Count (1)
+    0x81.toByte(), 0x02.toByte(),                    //     Input (Data,Variable,Absolute)
+    0x75.toByte(), 0x07.toByte(),                    //     Report Size (7)
+    0x95.toByte(), 0x01.toByte(),                    //     Report Count (1)
+    0x81.toByte(), 0x03.toByte(),                    //     Input (Constant,Variable,Absolute)
+    0x05.toByte(), 0x01.toByte(),                    //     Usage Page (Generic Desktop)
+    0x09.toByte(), 0x30.toByte(),                    //     Usage (X)
+    0x09.toByte(), 0x31.toByte(),                    //     Usage (Y)
+    0x26.toByte(), 0xFF.toByte(), 0x7F.toByte(),     //     Logical Maximum (32767)
+    0x75.toByte(), 0x10.toByte(),                    //     Report Size (16)
+    0x95.toByte(), 0x02.toByte(),                    //     Report Count (2)
+    0x81.toByte(), 0x02.toByte(),                    //     Input (Data,Variable,Absolute)
     0xC0.toByte(),                                   //   End Collection
     0xC0.toByte()                                    // End Collection
 )
