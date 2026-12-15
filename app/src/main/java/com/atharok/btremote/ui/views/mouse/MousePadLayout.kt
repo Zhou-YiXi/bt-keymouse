@@ -37,7 +37,7 @@ fun MousePadLayout(
     shouldInvertMouseScrollingDirection: Boolean,
     useGyroscope: Boolean,
     gestureScheme: GestureScheme,
-    sendMouseInput: (MouseAction, Float, Float, Float, Float) -> Unit,
+    sendMouseInput: (MouseAction, Float, Float, Float) -> Unit,
     sendGestureReport: (reportId: Int, press: ByteArray, release: ByteArray) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -47,7 +47,7 @@ fun MousePadLayout(
         MouseGyroscope(
             mouseSpeed = mouseSpeed,
             onMousePositionChange = { x: Float, y: Float ->
-                sendMouseInput(mouseAction.value, x, y, 0f, 0f)
+                sendMouseInput(mouseAction.value, x, y, 0f)
             }
         )
     }
@@ -82,19 +82,15 @@ fun MousePadLayout(
                     gestureScheme = gestureScheme,
                     sendMouseAction = {
                         mouseAction.value = it
-                        sendMouseInput(mouseAction.value, 0f, 0f, 0f, 0f)
+                        sendMouseInput(mouseAction.value, 0f, 0f, 0f)
                     },
                     sendGestureReport = sendGestureReport,
                     sendMousePosition = { x: Float, y: Float ->
-                        sendMouseInput(mouseAction.value, x, y, 0f, 0f)
+                        sendMouseInput(mouseAction.value, x, y, 0f)
                     },
                     sendMouseScroll = { wheel: Float ->
                         val mouseWheel = wheel * if(shouldInvertMouseScrollingDirection) -1f else 1f
-                        sendMouseInput(mouseAction.value, 0f, 0f, mouseWheel, 0f)
-                    },
-                    sendMouseHorizontalScroll = { pan: Float ->
-                        val mousePan = pan * if(shouldInvertMouseScrollingDirection) -1f else 1f
-                        sendMouseInput(mouseAction.value, 0f, 0f, 0f, mousePan)
+                        sendMouseInput(mouseAction.value, 0f, 0f, mouseWheel)
                     },
                     shape = cornerShape,
                     modifier = Modifier
@@ -106,7 +102,7 @@ fun MousePadLayout(
                 ScrollMouseButtonsLayout(
                     scrollSpeed = scrollSpeed,
                     sendMouseScroll = {
-                        sendMouseInput(mouseAction.value, 0f, 0f, it, 0f)
+                        sendMouseInput(mouseAction.value, 0f, 0f, it)
                     },
                     modifier = Modifier
                         .width(scrollRailWidth)
@@ -117,7 +113,7 @@ fun MousePadLayout(
             MouseButtonsLayout(
                 sendMouseAction = {
                     mouseAction.value = it
-                    sendMouseInput(mouseAction.value, 0f, 0f, 0f, 0f)
+                    sendMouseInput(mouseAction.value, 0f, 0f, 0f)
                 },
                 modifier = Modifier
                     .fillMaxWidth()

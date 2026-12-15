@@ -14,7 +14,6 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.unit.dp
 import com.atharok.btremote.common.utils.Ref
 import com.atharok.btremote.common.utils.TAP_DRIFT_MAX_PX
 import com.atharok.btremote.common.utils.TAP_DURATION_MAX
@@ -40,12 +39,8 @@ private const val THREE_FINGER_HOLD_DELAY_MS = 350L
 // Accumulated two-finger scroll distance (px) per wheel step.
 private const val TWO_FINGER_SCROLL_STEP_PX = 20f
 
-// Two-finger swipe inward from the left/right edge of the touchpad -> Back
-// (official Xiaomi Pad 8 / 8 Pro focus keyboard gesture).
-private const val EDGE_ZONE_FRACTION = 0.09f
-private const val EDGE_ZONE_MIN_DP = 32f
-private const val EDGE_ZONE_MAX_DP = 64f
-private const val EDGE_BACK_TRIGGER_DP = 40f
+// Distance (px) two fingers must slide horizontally before the arrow key fires.
+private const val TWO_FINGER_SWIPE_TRIGGER_PX = 72f
 
 @Composable
 fun MousePad(
@@ -55,7 +50,6 @@ fun MousePad(
     sendMouseAction: (input: MouseAction) -> Unit,
     sendMousePosition: (Float, Float) -> Unit,
     sendMouseScroll: (Float) -> Unit,
-    sendMouseHorizontalScroll: (Float) -> Unit,
     sendGestureReport: (reportId: Int, press: ByteArray, release: ByteArray) -> Unit,
     shape: Shape,
     modifier: Modifier = Modifier
@@ -64,10 +58,9 @@ fun MousePad(
     val tapFingerCount = remember { Ref(0) }
     val tapAccumulatedDrift = remember { Ref(0f) }
     val scrollAccumulator = remember { Ref(0f) }
-    val horizontalScrollAccumulator = remember { Ref(0f) }
     val zoomAccumulator = remember { Ref(0f) }
     val gestureState = remember { Ref(TouchpadGestureState()) }
-    val twoFingerEdgeState = remember { Ref(TwoFingerEdgeBackState()) }
+    val twoFingerSwipeState = remember { Ref(TwoFingerSwipeState()) }
     val holdScope = rememberCoroutineScope()
 
     DefaultElevatedCard(
@@ -78,11 +71,6 @@ fun MousePad(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(gestureScheme) {
-                    val touchpadWidthPx = size.width.toFloat()
-                    val edgeZonePx = (touchpadWidthPx * EDGE_ZONE_FRACTION)
-                        .coerceIn(EDGE_ZONE_MIN_DP.dp.toPx(), EDGE_ZONE_MAX_DP.dp.toPx())
-                    val edgeBackTriggerPx = EDGE_BACK_TRIGGER_DP.dp.toPx()
-
                     var pendingUpHoldJob: Job? = null
                     var pendingUpActive = false
 
@@ -135,37 +123,21 @@ fun MousePad(
                                     onGesture = { gesture -> fire(gesture) }
                                 )
 
-                                val isEdgeBackGesture = doTwoFingerEdgeBack(
+                                doWheel(
                                     inputChanges = inputChanges,
-                                    state = twoFingerEdgeState.value,
-                                    touchpadWidthPx = touchpadWidthPx,
-                                    edgeZonePx = edgeZonePx,
-                                    triggerPx = edgeBackTriggerPx,
-                                    onBack = { fire(TouchpadGesture.TWO_FINGER_EDGE_BACK) }
+                                    scrollSpeed = scrollSpeed,
+                                    scrollAccumulator = scrollAccumulator,
+                                    twoFingerSwipeState = twoFingerSwipeState.value,
+                                    sendMouseScroll = sendMouseScroll,
+                                    onHorizontalSwipe = { gesture -> fire(gesture) }
                                 )
 
-                                if (isEdgeBackGesture) {
-                                    // Suppress scrolling/zooming while an edge-back swipe is tracked.
-                                    scrollAccumulator.value = 0f
-                                    horizontalScrollAccumulator.value = 0f
-                                    zoomAccumulator.value = 0f
-                                } else {
-                                    doWheel(
-                                        inputChanges = inputChanges,
-                                        scrollSpeed = scrollSpeed,
-                                        scrollAccumulator = scrollAccumulator,
-                                        horizontalScrollAccumulator = horizontalScrollAccumulator,
-                                        sendMouseScroll = sendMouseScroll,
-                                        sendMouseHorizontalScroll = sendMouseHorizontalScroll
-                                    )
-
-                                    doZoom(
-                                        inputChanges = inputChanges,
-                                        zoomAccumulator = zoomAccumulator,
-                                        scrollSpeed = scrollSpeed,
-                                        sendMouseScroll = sendMouseScroll
-                                    )
-                                }
+                                doZoom(
+                                    inputChanges = inputChanges,
+                                    zoomAccumulator = zoomAccumulator,
+                                    scrollSpeed = scrollSpeed,
+                                    sendMouseScroll = sendMouseScroll
+                                )
 
                                 doMultiFingerGesture(
                                     inputChanges = inputChanges,
@@ -256,118 +228,67 @@ private fun doTap(
     }
 }
 
-/**
- * Two-finger swipe starting near the left/right edge of the touchpad and
- * moving inward -> Back (Xiaomi Pad 8 / 8 Pro focus keyboard official gesture).
- *
- * Returns true while the current two-finger touch is being handled as an
- * edge-back gesture, so scrolling/zooming must be suppressed for it.
- */
-internal class TwoFingerEdgeBackState {
-    var tracking: Boolean = false
-    var edgeMode: Boolean = false
-    var edgeLeft: Boolean = false
-    var fired: Boolean = false
-    var startCentroid: Offset = Offset.Zero
-}
-
-private fun doTwoFingerEdgeBack(
-    inputChanges: List<PointerInputChange>,
-    state: TwoFingerEdgeBackState,
-    touchpadWidthPx: Float,
-    edgeZonePx: Float,
-    triggerPx: Float,
-    onBack: () -> Unit
-): Boolean {
-    val pressed = inputChanges.filter { it.pressed }
-    if (pressed.size != 2) {
-        state.tracking = false
-        state.edgeMode = false
-        state.fired = false
-        return false
-    }
-
-    val centroid = pressed.map { it.position }.centroid()
-
-    if (!state.tracking) {
-        state.tracking = true
-        state.fired = false
-        state.startCentroid = centroid
-        val nearLeft = pressed.any { it.position.x <= edgeZonePx }
-        val nearRight = pressed.any { it.position.x >= touchpadWidthPx - edgeZonePx }
-        state.edgeMode = nearLeft || nearRight
-        state.edgeLeft = nearLeft && !nearRight
-    }
-
-    if (!state.edgeMode) return false
-    if (state.fired) return true
-
-    val dx = centroid.x - state.startCentroid.x
-    val dy = centroid.y - state.startCentroid.y
-
-    // A clearly vertical movement near the edge is a scroll, not an edge-back swipe.
-    if (kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.5f && kotlin.math.abs(dy) > 24f) {
-        state.edgeMode = false
-        return false
-    }
-
-    val inward = if (state.edgeLeft) dx else -dx
-    if (inward >= triggerPx) {
-        state.fired = true
-        onBack()
-    }
-    return true
-}
-
 private fun doWheel(
     inputChanges: List<PointerInputChange>,
     scrollSpeed: Float,
     scrollAccumulator: Ref<Float>,
-    horizontalScrollAccumulator: Ref<Float>,
+    twoFingerSwipeState: TwoFingerSwipeState,
     sendMouseScroll: (Float) -> Unit,
-    sendMouseHorizontalScroll: (Float) -> Unit
+    onHorizontalSwipe: (TouchpadGesture) -> Unit
 ) {
-    if (inputChanges.size != 2) {
+    val pressed = inputChanges.filter { it.pressed }
+    if (pressed.size != 2) {
         scrollAccumulator.value = 0f
-        horizontalScrollAccumulator.value = 0f
+        twoFingerSwipeState.tracking = false
+        twoFingerSwipeState.fired = false
         return
     }
 
-    // Average the deltas across both fingers for consistency
-    val avgDeltaX = inputChanges
-        .map { it.positionChange().x }
-        .average()
-        .toFloat()
+    val centroid = pressed.map { it.position }.centroid()
+
+    if (!twoFingerSwipeState.tracking) {
+        twoFingerSwipeState.tracking = true
+        twoFingerSwipeState.fired = false
+        twoFingerSwipeState.startCentroid = centroid
+    }
+
+    if (twoFingerSwipeState.fired) return
+
+    val dx = centroid.x - twoFingerSwipeState.startCentroid.x
+    val dy = centroid.y - twoFingerSwipeState.startCentroid.y
+
+    // Two-finger horizontal swipe -> Left/Right arrow keys (once per swipe).
+    if (kotlin.math.abs(dx) >= TWO_FINGER_SWIPE_TRIGGER_PX &&
+        kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.2f
+    ) {
+        twoFingerSwipeState.fired = true
+        scrollAccumulator.value = 0f
+        if (dx < 0) {
+            onHorizontalSwipe(TouchpadGesture.TWO_FINGER_SWIPE_LEFT)
+        } else {
+            onHorizontalSwipe(TouchpadGesture.TWO_FINGER_SWIPE_RIGHT)
+        }
+        return
+    }
+
+    // Ignore vertical wheel while the movement is horizontal (prevents jitter
+    // during a horizontal swipe).
+    if (kotlin.math.abs(dy) <= kotlin.math.abs(dx)) return
+
     val avgDeltaY = inputChanges
         .map { it.positionChange().y }
         .average()
         .toFloat()
 
-    if (avgDeltaX == 0f && avgDeltaY == 0f) return
+    if (avgDeltaY == 0f) return
 
-    if (kotlin.math.abs(avgDeltaX) > kotlin.math.abs(avgDeltaY)) {
-        // Two-finger horizontal swipe -> horizontal scroll / page turn.
-        // Natural direction: swipe left -> scroll right (positive pan).
-        scrollAccumulator.value = 0f
-        horizontalScrollAccumulator.value += avgDeltaX
+    scrollAccumulator.value += avgDeltaY
 
-        val steps = (horizontalScrollAccumulator.value / TWO_FINGER_SCROLL_STEP_PX).toInt()
-        if (steps != 0) {
-            sendMouseHorizontalScroll(-steps * scrollSpeed)
-            sendMouseHorizontalScroll(0f)
-            horizontalScrollAccumulator.value -= steps * TWO_FINGER_SCROLL_STEP_PX
-        }
-    } else {
-        // Two-finger vertical swipe -> vertical wheel scroll.
-        horizontalScrollAccumulator.value = 0f
-        scrollAccumulator.value += avgDeltaY
-
-        val steps = (scrollAccumulator.value / TWO_FINGER_SCROLL_STEP_PX).toInt()
-        if (steps != 0) {
-            sendMouseScroll(steps * scrollSpeed)
-            sendMouseScroll(0f)
-            scrollAccumulator.value -= steps * TWO_FINGER_SCROLL_STEP_PX
-        }
+    val steps = (scrollAccumulator.value / TWO_FINGER_SCROLL_STEP_PX).toInt()
+    if (steps != 0) {
+        sendMouseScroll(steps * scrollSpeed)
+        sendMouseScroll(0f)
+        scrollAccumulator.value -= steps * TWO_FINGER_SCROLL_STEP_PX
     }
 }
 
@@ -417,12 +338,19 @@ internal class TouchpadGestureState {
     var lastCentroid: Offset = Offset.Zero
 }
 
+internal class TwoFingerSwipeState {
+    var tracking: Boolean = false
+    var fired: Boolean = false
+    var startCentroid: Offset = Offset.Zero
+}
+
 private fun doMultiFingerGesture(
     inputChanges: List<PointerInputChange>,
     gestureState: TouchpadGestureState,
     onGesture: (TouchpadGesture) -> Unit
 ) {
-    val fingers = inputChanges.size
+    val pressedChanges = inputChanges.filter { it.pressed }
+    val fingers = pressedChanges.size
 
     if (fingers < 3) {
         gestureState.activeFingers = 0
@@ -434,15 +362,11 @@ private fun doMultiFingerGesture(
     if (fingers != gestureState.activeFingers) {
         gestureState.activeFingers = fingers
         gestureState.fired = false
-        gestureState.lastCentroid = inputChanges.map { it.position }.centroid()
+        gestureState.lastCentroid = pressedChanges.map { it.position }.centroid()
         return
     }
 
     if (gestureState.fired) return
-
-    // Only consider pointers that are still down for the centroid.
-    val pressedChanges = inputChanges.filter { it.pressed }
-    if (pressedChanges.size < 3) return
 
     val centroid = pressedChanges.map { it.position }.centroid()
     val delta = centroid - gestureState.lastCentroid

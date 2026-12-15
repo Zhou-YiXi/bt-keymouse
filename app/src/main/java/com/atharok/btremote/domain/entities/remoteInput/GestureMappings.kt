@@ -20,7 +20,8 @@ enum class GestureScheme {
  * Directional multi-finger swipe / tap gesture performed on the touchpad.
  */
 enum class TouchpadGesture {
-    TWO_FINGER_EDGE_BACK,
+    TWO_FINGER_SWIPE_LEFT,
+    TWO_FINGER_SWIPE_RIGHT,
     THREE_FINGER_SWIPE_LEFT,
     THREE_FINGER_SWIPE_RIGHT,
     THREE_FINGER_SWIPE_UP,
@@ -94,6 +95,8 @@ object GestureMappings {
     // Alt+Tab (next app) and Shift+Alt+Tab (previous app)
     private val NEXT_APP = byteArrayOf(MOD_ALT, KEY_TAB)
     private val PREVIOUS_APP = byteArrayOf((MOD_SHIFT.toInt() or MOD_ALT.toInt()).toByte(), KEY_TAB)
+    private val NEXT_PAGE = byteArrayOf(0x00, KEY_RIGHT)
+    private val PREVIOUS_PAGE = byteArrayOf(0x00, KEY_LEFT)
 
     fun reportFor(gesture: TouchpadGesture, scheme: GestureScheme): GestureReport? = when (scheme) {
         GestureScheme.WINDOWS -> windowsReport(gesture)
@@ -101,9 +104,11 @@ object GestureMappings {
     }
 
     private fun windowsReport(gesture: TouchpadGesture): GestureReport? = when (gesture) {
-        // Two-finger swipe inward from the touchpad's left/right edge -> Back
-        TouchpadGesture.TWO_FINGER_EDGE_BACK ->
-            GestureReport.keyboard(press = byteArrayOf(MOD_ALT, KEY_LEFT))
+        // Two-finger horizontal swipe -> Left/Right arrow keys
+        TouchpadGesture.TWO_FINGER_SWIPE_LEFT ->
+            GestureReport.keyboard(press = NEXT_PAGE)
+        TouchpadGesture.TWO_FINGER_SWIPE_RIGHT ->
+            GestureReport.keyboard(press = PREVIOUS_PAGE)
 
         // Quick app switch: left = next app, right = previous app
         TouchpadGesture.THREE_FINGER_SWIPE_LEFT ->
@@ -137,10 +142,11 @@ object GestureMappings {
     }
 
     private fun androidReport(gesture: TouchpadGesture): GestureReport? = when (gesture) {
-        // Official Xiaomi Pad 8/8 Pro focus keyboard gesture:
-        // swipe in with two fingers from the left/right edge of the touchpad -> Back
-        TouchpadGesture.TWO_FINGER_EDGE_BACK ->
-            GestureReport.consumer(USAGE_AC_BACK)
+        // Two-finger horizontal swipe -> Left/Right arrow keys
+        TouchpadGesture.TWO_FINGER_SWIPE_LEFT ->
+            GestureReport.keyboard(press = NEXT_PAGE)
+        TouchpadGesture.TWO_FINGER_SWIPE_RIGHT ->
+            GestureReport.keyboard(press = PREVIOUS_PAGE)
 
         // Official: swipe left/right with three fingers -> switch between apps
         TouchpadGesture.THREE_FINGER_SWIPE_LEFT ->
@@ -158,8 +164,11 @@ object GestureMappings {
         TouchpadGesture.THREE_FINGER_SWIPE_DOWN ->
             GestureReport.keyboard(press = byteArrayOf(0x00, KEY_PRINT_SCREEN))
 
+        // Three-finger tap -> Back
+        TouchpadGesture.THREE_FINGER_TAP ->
+            GestureReport.consumer(USAGE_AC_BACK)
+
         // Not part of the official gesture set
-        TouchpadGesture.THREE_FINGER_TAP -> null
         TouchpadGesture.FOUR_FINGER_TAP -> null
         TouchpadGesture.FOUR_FINGER_SWIPE_LEFT,
         TouchpadGesture.FOUR_FINGER_SWIPE_RIGHT,
