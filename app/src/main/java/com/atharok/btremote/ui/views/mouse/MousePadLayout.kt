@@ -39,7 +39,6 @@ fun MousePadLayout(
     gestureScheme: GestureScheme,
     sendMouseInput: (MouseAction, Float, Float, Float) -> Unit,
     sendGestureReport: (reportId: Int, press: ByteArray, release: ByteArray) -> Unit,
-    onTestTouchSwipe: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val mouseAction: Ref<MouseAction> = remember { Ref(MouseAction.NONE) }
@@ -105,7 +104,6 @@ fun MousePadLayout(
                     sendMouseScroll = {
                         sendMouseInput(mouseAction.value, 0f, 0f, it)
                     },
-                    onTestTouchSwipe = onTestTouchSwipe,
                     modifier = Modifier
                         .width(scrollRailWidth)
                         .fillMaxHeight()
@@ -206,7 +204,6 @@ private fun MouseClickButton(
 private fun ScrollMouseButtonsLayout(
     scrollSpeed: Float,
     sendMouseScroll: (Float) -> Unit,
-    onTestTouchSwipe: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val gap = dimensionResource(id = R.dimen.padding_min)
@@ -248,17 +245,6 @@ private fun ScrollMouseButtonsLayout(
             durationBetweenRepeatsInMillis = getScrollDurationBetweenRepeats(scrollSpeed),
             shape = shape,
             iconFillFraction = 0.4f
-        )
-
-        // TEMP: minimal HID touchscreen test - sends a synthetic single-finger swipe
-        MouseClickButton(
-            text = "T",
-            touchDown = { onTestTouchSwipe() },
-            touchUp = {},
-            shape = shape,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.5f)
         )
     }
 }

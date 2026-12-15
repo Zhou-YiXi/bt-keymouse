@@ -51,6 +51,11 @@ private const val DOUBLE_TAP_DRAG_WINDOW_MS = 350L
 private const val DOUBLE_TAP_DRAG_SLOP_DP = 8f
 private const val DOUBLE_TAP_DRAG_RELEASE_SETTLE_MS = 30L
 
+// Single-tap confirmation delay (Precision Touchpad style): a single-finger tap
+// is not sent immediately; it waits this long for a possible second tap that
+// turns the gesture into a drag.
+private const val SINGLE_TAP_CONFIRM_DELAY_MS = 250L
+
 @Composable
 fun MousePad(
     mouseSpeed: Float,
@@ -86,9 +91,27 @@ fun MousePad(
                     var pendingUpHoldJob: Job? = null
                     var pendingUpActive = false
                     val drag = doubleTapState.value
+                    var pendingSingleTapJob: Job? = null
 
                     fun fire(gesture: TouchpadGesture) {
                         fireGesture(gesture, gestureScheme, sendGestureReport)
+                    }
+
+                    fun cancelPendingSingleTap() {
+                        pendingSingleTapJob?.cancel()
+                        pendingSingleTapJob = null
+                    }
+
+                    fun schedulePendingSingleTap() {
+                        cancelPendingSingleTap()
+                        pendingSingleTapJob = holdScope.launch {
+                            delay(SINGLE_TAP_CONFIRM_DELAY_MS)
+                            // Confirmed single tap: no second press arrived in time.
+                            drag.lastTapUpTimestamp = 0L
+                            drag.lastTapWasSingle = false
+                            sendMouseAction(MouseAction.MOUSE_CLICK_LEFT)
+                            sendMouseAction(MouseAction.NONE)
+                        }
                     }
 
                     fun handleMultiFingerGesture(gesture: TouchpadGesture) {
@@ -150,13 +173,7 @@ fun MousePad(
                                         sendMousePosition = sendMousePosition
                                     )
 
-                                    // Capture tap state before doTap resets it, so a
-                                    // completed single-finger tap can arm the drag.
-                                    val tapFingerCountBefore = tapFingerCount.value
-                                    val tapStartBefore = tapStartTimestamp.value
-                                    val tapDriftBefore = tapAccumulatedDrift.value
-
-                                    doTap(
+                                    val consumedSingleTap = doTap(
                                         inputChanges = inputChanges,
                                         tapStartTimestamp = tapStartTimestamp.value,
                                         onTapStartTimestampChange = { tapStartTimestamp.value = it },
@@ -164,21 +181,26 @@ fun MousePad(
                                         onTapFingerCountChange = { tapFingerCount.value = it },
                                         tapAccumulatedDrift = tapAccumulatedDrift.value,
                                         onTapAccumulatedDriftChange = { tapAccumulatedDrift.value = it },
-                                        sendMouseAction = sendMouseAction,
+                                        sendMouseAction = { action ->
+                                            // Single-finger left click is deferred; other
+                                            // actions (right click, NONE) stay immediate.
+                                            if (action != MouseAction.MOUSE_CLICK_LEFT) {
+                                                sendMouseAction(action)
+                                            }
+                                        },
                                         onGesture = { gesture -> fire(gesture) }
                                     )
 
-                                    if (!drag.active && pressedCount == 0 && inputChanges.isNotEmpty()) {
-                                        val wasSingleTap = tapFingerCountBefore == 1 &&
-                                            tapStartBefore != 0L &&
-                                            (System.currentTimeMillis() - tapStartBefore) < TAP_DURATION_MAX &&
-                                            tapDriftBefore < TAP_DRIFT_MAX_PX
-                                        drag.lastTapWasSingle = wasSingleTap
-                                        drag.lastTapUpTimestamp = if (wasSingleTap) System.currentTimeMillis() else 0L
+                                    if (consumedSingleTap && pressedCount == 0 && inputChanges.isNotEmpty()) {
+                                        // Arm double-tap drag and defer the single click until
+                                        // the confirm window elapses.
+                                        drag.lastTapWasSingle = true
+                                        drag.lastTapUpTimestamp = System.currentTimeMillis()
+                                        schedulePendingSingleTap()
                                     }
 
                                     if (!drag.active) {
-                                        doDoubleTapDragStart(
+                                        val started = doDoubleTapDragStart(
                                             inputChanges = inputChanges,
                                             drag = drag,
                                             consumeTap = {
@@ -187,6 +209,11 @@ fun MousePad(
                                                 tapAccumulatedDrift.value = 0f
                                             }
                                         )
+                                        if (started) {
+                                            // Second press arrived in time: the pending
+                                            // single click must not be sent.
+                                            cancelPendingSingleTap()
+                                        }
                                     }
 
                                     doWheel(
@@ -230,6 +257,7 @@ fun MousePad(
                         }
                     } finally {
                         pendingUpHoldJob?.cancel()
+                        cancelPendingSingleTap()
                         finishDrag()
                     }
                 }
@@ -269,16 +297,16 @@ private fun doDoubleTapDragStart(
     inputChanges: List<PointerInputChange>,
     drag: DoubleTapDragState,
     consumeTap: () -> Unit
-) {
-    if (drag.active) return
-    if (drag.lastTapUpTimestamp == 0L || !drag.lastTapWasSingle) return
+): Boolean {
+    if (drag.active) return false
+    if (drag.lastTapUpTimestamp == 0L || !drag.lastTapWasSingle) return false
 
     // Only a fresh single-finger down starts the drag.
-    val down = inputChanges.singleOrNull { it.changedToDown() } ?: return
-    if (inputChanges.count { it.pressed } != 1) return
+    val down = inputChanges.singleOrNull { it.changedToDown() } ?: return false
+    if (inputChanges.count { it.pressed } != 1) return false
 
     val now = System.currentTimeMillis()
-    if (now - drag.lastTapUpTimestamp > DOUBLE_TAP_DRAG_WINDOW_MS) return
+    if (now - drag.lastTapUpTimestamp > DOUBLE_TAP_DRAG_WINDOW_MS) return false
 
     drag.lastTapUpTimestamp = 0L
     drag.lastTapWasSingle = false
@@ -288,6 +316,7 @@ private fun doDoubleTapDragStart(
     drag.pressedAt = now
     consumeTap()
     android.util.Log.d("KeyMouse", "double-tap drag start at ${down.position}")
+    return true
 }
 
 private fun handleDragMove(
@@ -316,6 +345,11 @@ private fun handleDragMove(
     }
 }
 
+/**
+ * Handles tap detection. Returns true when a complete single-finger tap was
+ * recognised (the caller is responsible for sending the deferred left click).
+ * Right click (two-finger tap) is still emitted immediately.
+ */
 private fun doTap(
     inputChanges: List<PointerInputChange>,
     tapStartTimestamp: Long,
@@ -326,7 +360,7 @@ private fun doTap(
     onTapAccumulatedDriftChange: (Float) -> Unit,
     sendMouseAction: (input: MouseAction) -> Unit,
     onGesture: (TouchpadGesture) -> Unit
-) {
+): Boolean {
     // Store the maximum number of fingers that simultaneously touched the pad, used to determine
     // the tap action (1 finger = left click, 2 fingers = right click, 3/4 = scheme gesture).
     if (inputChanges.size > tapFingerCount) {
@@ -337,7 +371,7 @@ private fun doTap(
     val isFingerDown = inputChanges.any { it.changedToDown() }
     if (isFingerDown && tapStartTimestamp == 0L) {
         onTapStartTimestampChange(System.currentTimeMillis())
-        return
+        return false
     }
 
     // Track how much the fingers have moved on the pad. If they moved too much, the gesture will
@@ -351,21 +385,26 @@ private fun doTap(
     if (isAllFingersUp) {
         val tapDuration = System.currentTimeMillis() - tapStartTimestamp
 
+        var singleTap = false
         if (tapDuration < TAP_DURATION_MAX && tapAccumulatedDrift < TAP_DRIFT_MAX_PX) {
             when (tapFingerCount) {
-                1 -> sendMouseAction(MouseAction.MOUSE_CLICK_LEFT)
-                2 -> sendMouseAction(MouseAction.MOUSE_CLICK_RIGHT)
+                1 -> singleTap = true
+                2 -> {
+                    sendMouseAction(MouseAction.MOUSE_CLICK_RIGHT)
+                    sendMouseAction(MouseAction.NONE)
+                }
                 3 -> onGesture(TouchpadGesture.THREE_FINGER_TAP)
                 4 -> onGesture(TouchpadGesture.FOUR_FINGER_TAP)
             }
-            if (tapFingerCount <= 2) sendMouseAction(MouseAction.NONE)
         }
 
         // Reset state
         onTapStartTimestampChange(0L)
         onTapFingerCountChange(0)
         onTapAccumulatedDriftChange(0f)
+        return singleTap
     }
+    return false
 }
 
 private fun doWheel(
