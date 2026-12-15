@@ -15,6 +15,7 @@ import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import com.atharok.btremote.common.utils.Ref
 import com.atharok.btremote.common.utils.TAP_DRIFT_MAX_PX
 import com.atharok.btremote.common.utils.TAP_DURATION_MAX
